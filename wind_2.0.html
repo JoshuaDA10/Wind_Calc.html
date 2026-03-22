@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wind Calculator</title>
+<style>
+  body { font-family: Arial, sans-serif; padding: 20px; background: #f2f2f2; }
+  h1 { text-align: center; }
+  label { display: block; margin-top: 15px; font-weight: bold; }
+  input { width: 100%; padding: 12px; font-size: 18px; margin-top: 5px; border-radius: 5px; border: 1px solid #ccc; }
+  button { width: 100%; padding: 15px; font-size: 20px; margin-top: 15px; border-radius: 8px; border: none; background-color: #007bff; color: white; }
+  button.toggle { background-color: #28a745; }
+  button.toggle.off { background-color: #dc3545; }
+  .output { padding: 15px; margin-top: 10px; font-size: 20px; border-radius: 5px; color: white; text-align: center; }
+  .good { background-color: #28a745; }
+  .bad { background-color: #dc3545; }
+  @media (min-width: 600px) {
+    input, button { font-size: 24px; padding: 20px; }
+    .output { font-size: 24px; padding: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Wind Calculator</h1>
+
+<label>Runway Heading (°)</label>
+<input type="number" id="rwy" placeholder="000">
+
+<label>Wind Direction (°)</label>
+<input type="number" id="dir" placeholder="000">
+
+<label>Wind Speed (kts)</label>
+<input type="number" id="spd" placeholder="0">
+
+<label>Gust (kts)</label>
+<input type="number" id="gst" placeholder="0">
+
+<button id="atsBtn" class="toggle" onclick="toggleATS()">ATS ON</button>
+<button onclick="calc()">Calculate</button>
+<button onclick="clearAll()">Clear</button>
+
+<div class="output" id="hwnd"></div>
+<div class="output" id="xwnd"></div>
+<div class="output" id="twnd"></div>
+<div class="output" id="add"></div>
+<div class="output" id="auto"></div>
+
+<script>
+let atsOff = false;
+
+const rwyInput = document.getElementById("rwy");
+const dirInput = document.getElementById("dir");
+const spdInput = document.getElementById("spd");
+const gstInput = document.getElementById("gst");
+
+const hwndEl = document.getElementById("hwnd");
+const twndEl = document.getElementById("twnd");
+const xwndEl = document.getElementById("xwnd");
+const addEl = document.getElementById("add");
+const autoEl = document.getElementById("auto");
+
+function toggleATS() {
+    atsOff = !atsOff;
+    const btn = document.getElementById("atsBtn");
+    btn.innerText = atsOff ? "ATS OFF" : "ATS ON";
+    btn.classList.toggle("off", atsOff);
+}
+
+function setStatus(el, text, isBad) {
+    el.innerText = text;
+    el.classList.remove("good", "bad");
+    el.classList.add(isBad ? "bad" : "good");
+}
+
+function calc() {
+    const rwy = Number(rwyInput.value);
+    const dir = Number(dirInput.value);
+    const spd = Number(spdInput.value);
+    const gst = Number(gstInput.value);
+
+    if ([rwy, dir, spd, gst].some(isNaN)) { alert("Enter valid numbers"); return; }
+
+    const diff = Math.abs(dir - rwy);
+    const theta = Math.min(diff, 360 - diff);
+    const rad = theta * Math.PI / 180;
+
+    const hFull = Math.cos(rad) * spd;
+    const hHalf = hFull / 2;
+    const hGust = Math.cos(rad) * (gst - spd);
+
+    const cWind = Math.sin(rad) * spd;
+    const cGust = Math.sin(rad) * (gst - spd);
+
+    const totalH = Math.round(hFull);
+    const gustH = Math.round(hFull + hGust);
+
+    const totalC = Math.abs(Math.round(cWind));
+    const gustC = Math.abs(Math.round(cWind + cGust));
+
+    let autoBad = false;
+
+    // HEAD / TAIL
+    if (totalH > 0) {
+        setStatus(hwndEl, `${totalH} kts Gust ${gustH} kts`, (totalH > 25 || gustH > 25));
+        setStatus(twndEl, "0 kts", false);
+    } else if (totalH < 0) {
+        setStatus(twndEl, `${Math.abs(totalH)} kts Gust ${Math.abs(gustH)} kts`, (totalH < -10 || gustH < -10));
+        setStatus(hwndEl, "0 kts", false);
+    } else {
+        setStatus(hwndEl, "0 kts", false);
+        setStatus(twndEl, "0 kts", false);
+    }
+
+    // CROSSWIND
+    const crossBad = (totalC > 38 || gustC > 38);
+    setStatus(xwndEl, `${totalC} kts Gust ${gustC} kts`, crossBad);
+
+    if (crossBad || totalC > 15 || gustC > 15) autoBad = true;
+    if (totalH > 25 || gustH > 25) autoBad = true;
+    if (totalH < -10 || gustH < -10) autoBad = true;
+
+    // ADDITIVE (1/2 headwind)
+    let add;
+    if (hHalf <= 0) {
+        add = hHalf;
+    } else if ((gst - spd) >= 0) {
+        add = hHalf + (gst - spd);
+    } else {
+        add = hHalf;
+    }
+
+    if (atsOff) {
+        add = Math.min(add, 20);
+        setStatus(addEl, `${Math.round(add)} kts`, false);
+    } else {
+        addEl.innerText = "";
+    }
+
+    // AUTOLAND STATUS
+    let autoText = "OK";
+
+    if (atsOff) { autoText = "NA - ATS OFF"; autoBad = true; }
+    else if (crossBad) autoText = "NA - Crosswind";
+    else if (totalH > 25 || gustH > 25) autoText = "NA - Headwind";
+    else if (totalH < -10 || gustH < -10) autoText = "NA - Tailwind";
+
+    setStatus(autoEl, autoText, autoBad);
+}
+
+function clearAll() {
+    document.querySelectorAll("input").forEach(i => i.value = "");
+    document.querySelectorAll(".output").forEach(o => { o.innerText = ""; o.classList.remove("good","bad"); });
+}
+</script>
+
+</body>
+</html>
